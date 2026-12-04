@@ -27,14 +27,20 @@ struct PauseInfo {
     std::optional<StateCard> state;
 };
 
-// Draws the pause menu, the video menu, toasts and the error screen over the game frame
-// with the console's shared system font. Without the font (logged) the shapes still draw.
+// The console's room in Equinox (app/src/look.cpp there): its name on the wall and its colors.
+struct Room {
+    const char* name;
+    SDL_Color wall, letters, floor, ink;
+};
+
+// Draws the pause menu, the video menu, toasts and the error screen over the game frame,
+// in the look of the console's room in Equinox.
 // Everything is laid out in 1280x720 and scaled to the screen; text is rendered at the
 // screen's size so it stays sharp docked.
 class MenuView {
 public:
     ~MenuView();
-    bool init(SDL_Renderer* renderer);
+    bool init(SDL_Renderer* renderer, const Room& room);
     void shutdown();
     // The renderer's output height; call before drawing (cheap when unchanged).
     void setScreenHeight(int h);
@@ -64,39 +70,40 @@ private:
     private:
         SDL_Renderer* r_;
     };
-    // A button glyph in the hint bar.
-    enum class Key { A, B, LeftRight };
+    // Title is for the selected row and headings, Thin for the other rows, Text for the rest.
+    // System has the alphabets that the others lack.
+    enum class Face { Title, Thin, Text, System };
+    using Hints = std::initializer_list<std::pair<const char*, const char*>>;
 
     int screenPx(int px) const;  // a 720p size in screen pixels
-    TTF_Font* font(int px);
-    const Cached* text(const std::string& s, int px, SDL_Color c);
-    // align: 0 = x is the left edge, 1 = centred on x, 2 = x is the right edge.
-    void drawText(const std::string& s, int px, SDL_Color c, int x, int y, int align = 0);
-    // The same, with the text's box centred vertically on cy.
-    void drawTextMid(const std::string& s, int px, SDL_Color c, int x, int cy, int align = 0);
-    int textWidth(const std::string& s, int px);
-    std::string fit(const std::string& s, int px, int maxW);
-    void fillRound(int x, int y, int w, int h, int r, SDL_Color c);
-    // A 1-px outline of a rounded rectangle, filled inside with `inside`.
-    void outlineRound(int x, int y, int w, int h, int r, SDL_Color line, SDL_Color inside);
+    TTF_Font* font(Face face, int px);
+    // The face's font, or the system one when the face lacks a letter of s.
+    TTF_Font* fontFor(const std::string& s, Face face, int px);
+    const Cached* text(const std::string& s, Face face, int px, SDL_Color c);
+    // The text's box is centred vertically on cy. align: 0 = x is the left edge, 1 = centred on x.
+    void drawText(const std::string& s, Face face, int px, SDL_Color c, int x, int cy, int align = 0);
+    int textWidth(const std::string& s, Face face, int px);
+    std::string fit(const std::string& s, Face face, int px, int maxW);
+    // The size, px or less, at which s is no wider than maxW.
+    int shrink(const std::string& s, Face face, int px, int maxW);
+    void fill(int x, int y, int w, int h, SDL_Color c);
     void triangle(float x0, float y0, float x1, float y1, float x2, float y2, SDL_Color c);
-    void badgeA(int cx, int cy, int r);
-    // "(A) Choose  (B) Back" right-aligned to rightX, centred on cy.
-    void drawHints(std::initializer_list<std::pair<Key, std::string>> hints, int rightX, int cy);
+    // The wall with the console's name, and the floor with the hints ({button, label}).
+    void drawRoom(int x, int w, int pad, Hints hints);
     // The sheet's left edge for this frame: it slides in from the right when
     // no sheet was drawn just before.
     int sheetLeft(int width);
-    void drawIcon(MenuItem icon, int cx, int cy, int size, SDL_Color c);
     void drawStateCard(const StateCard& card, int x, int y, int w, Lang lang);
-    void drawValueRow(const std::string& name, const std::string& value, bool sel, bool enabled, int x, int y,
-                      int w, int h, int valuePx, bool fill = true);
+    // "< value >"
+    void drawChoice(const std::string& value, int x, int cy);
 
     Uint32 sheetOpenedAt_ = 0, sheetDrawnAt_ = 0;
     SDL_Renderer* r_ = nullptr;
     float scale_ = 1.0f;
     bool ttf_ = false;
-    std::string fontData_;  // the shared font lives in system memory; copied once
-    std::map<int, TTF_Font*> fonts_;  // by screen pixel size
+    Room room_{};
+    std::string systemFont_;  // the shared font lives in system memory; copied once
+    std::map<std::pair<Face, int>, TTF_Font*> fonts_;  // by screen pixel size
     std::map<std::string, Cached> cache_;
     SDL_Texture* thumbTex_ = nullptr;  // the state card's picture
     int thumbVersion_ = -1;
