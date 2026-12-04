@@ -210,7 +210,7 @@ void MenuView::triangle(float x0, float y0, float x1, float y1, float x2, float 
 
 void MenuView::drawRoom(int x, int w, int pad, Hints hints) {
     fill(x, 0, w, kFloorY, room_.wall);
-    const int px = w * 90 / std::max(1, textWidth(room_.name, Face::Title, 100));
+    const int px = std::min(820, w * 90 / std::max(1, textWidth(room_.name, Face::Title, 100)));
     drawText(room_.name, Face::Title, px, room_.letters, x + w / 2, 330, 1);
     fill(x, kFloorY, w, kScreenH - kFloorY, room_.floor);
 
