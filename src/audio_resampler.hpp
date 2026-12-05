@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -28,11 +29,12 @@ public:
 
     bool waiting() const { return waiting_; }
     double lastAdjust() const { return lastAdjust_; }  // step / (inRate/outRate)
-    size_t underruns() const { return underruns_; }
+    size_t underruns() const { return underruns_.load(std::memory_order_relaxed); }
 
 private:
     double base_, maxAdjust_, frac_ = 0.0, lastAdjust_ = 1.0;
-    size_t target_, underruns_ = 0;
+    size_t target_;
+    std::atomic<size_t> underruns_{0};  // also read by the main thread
     bool waiting_ = true;
     int16_t a_[2] = {0, 0}, b_[2] = {0, 0};  // input frames around the read position
     std::vector<int16_t> in_;

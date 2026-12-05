@@ -55,7 +55,7 @@ bool Audio::init(double coreRate, double coreFps) {
 }
 
 void Audio::push(const int16_t* lr, size_t frames) {
-    if (ring_) ring_->write(lr, frames);
+    if (ring_ && ring_->write(lr, frames) < frames) ++overruns_;
 }
 
 void Audio::pause(bool paused) {
