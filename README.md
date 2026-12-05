@@ -90,6 +90,16 @@ never takes a slot.
 faster, the sound is off and a small ">> 2x" shows in the corner. When the console cannot run that
 many frames in one refresh, it runs as many as fit, so the picture never stalls.
 
+## Debug mode
+
+While `sdmc:/equinox/debug/enabled` exists (Equinox makes it when its debug mode is on), a game
+writes `sdmc:/equinox/debug/runner-<YYYYMMDD-HHMMSS>-snes9x.jsonl`, in the format of Equinox's debug
+mode: an `info` line (core, runner version, game title), an `r` line each second (game frames per
+second, average and worst time between refreshes, speed, audio buffers that ran empty and pushes
+that did not fit, CPU use of the thread that runs the core, battery) and `e` lines for events
+(`runner_start`, `runner_end`, `menu_open`, `menu_close`, `save_state`, `load_state`, `resume`,
+`reset`, `speed`). A worker thread writes the file. Without the marker the runner opens nothing.
+
 ## Video options
 
 The pause menu has a "Vídeo" item. The global defaults come from the `--video` file;

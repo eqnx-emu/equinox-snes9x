@@ -20,6 +20,7 @@
 #include "benchmark.hpp"
 #include "core.hpp"
 #include "core_options.hpp"
+#include "debug_log.hpp"
 #include "file_io.hpp"
 #include "menu.hpp"
 #include "menu_text.hpp"
@@ -267,6 +268,8 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
     const std::string autoFile = autoStatePath(args.states, args.rom);
     const std::string title = args.title.empty() ? romStem(args.rom) : args.title;
     const Uint32 startedAt = SDL_GetTicks();
+    DebugLog debug;
+    debug.open(kDebugMarker, kDebugDir, localTm(std::time(nullptr)), "snes9x", EQX_APP_VERSION, title);
     Menu menu;
     // The pause sheet's card of the current slot: when it was saved and its picture.
     Image stateThumb;
@@ -311,12 +314,14 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
         showSlot();
         menu.open();
         audio.pause(true);
+        debug.event("menu_open");
     };
     auto closeMenu = [&] {
         menu.close();
         audio.pause(false);
         input.suppressHeld();  // the closing A/B must not reach the game
         g_sram.flush();  // menu exit is one of the SRAM flush triggers
+        debug.event("menu_close");
     };
     auto saveState = [&] {
         const std::string stateFile = statePath(args.states, args.rom, menu.slot());
@@ -344,8 +349,10 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
             }
             ++thumbVersion;
             g_toasts.show(tr(g_lang, Str::StateSaved));
+            debug.event("save_state", "slot " + std::to_string(menu.slot()));
         } else {
             std::fprintf(stderr, "could not write state %s\n", stateFile.c_str());
+            debug.event("save_state", "failed");
             g_toasts.show(tr(g_lang, Str::SaveFailed));  // user action: always report
         }
     };
@@ -354,10 +361,12 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
         const auto st = readFile(stateFile);
         if (st && core.unserialize(*st)) {
             g_toasts.show(tr(g_lang, Str::StateLoaded));
+            debug.event("load_state", "slot " + std::to_string(menu.slot()));
             closeMenu();
         } else {
             std::fprintf(stderr, "could not load state %s\n", stateFile.c_str());
             g_toasts.show(tr(g_lang, Str::NoState));
+            debug.event("load_state", "failed");
         }
     };
 
@@ -374,6 +383,7 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
             const auto fresh = core.serialize();
             if (core.unserialize(*st)) {
                 g_toasts.show(tr(g_lang, Str::Resumed));
+                debug.event("resume");
             } else {
                 std::fprintf(stderr, "could not load state %s\n", autoFile.c_str());
                 core.unserialize(fresh);
@@ -416,6 +426,7 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
         }
     };
 
+    Uint64 lastFlip = SDL_GetPerformanceCounter();
     while (running) {
         followDock(window, video, docked);
         view.setScreenHeight(video.screenH());
@@ -455,6 +466,7 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
                 case MenuAction::ChangeSpeed: break;
                 case MenuAction::Restart:
                     core.reset();
+                    debug.event("reset");
                     std::remove(autoFile.c_str());  // a later start must not undo it
                     closeMenu();
                     break;
@@ -473,6 +485,7 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
             }
         }
 
+        int speed = menu.speed(), done = 0;
         if (videoMenu) {
             video.drawGame();
             view.drawVideoMenu(*videoMenu, g_lang);
@@ -487,10 +500,10 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
                 thumbVersion};
             view.drawMenu(menu, info, g_lang);
         } else {
-            const int speed = input.fastHeld() ? kMaxSpeed : menu.speed();
+            if (input.fastHeld()) speed = kMaxSpeed;
             audio.mute(g_fast = speed > 1);
             const Uint64 start = SDL_GetPerformanceCounter();
-            for (int done = 0; moreFrames(done, speed, msSince(start)); ++done) {
+            for (; moreFrames(done, speed, msSince(start)); ++done) {
                 core.runFrame();
                 g_sram.tick();
             }
@@ -499,6 +512,10 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
         }
         if (g_toasts.active()) view.drawToast(g_toasts.text());
         video.flip();  // vsync paces one frame per refresh
+        if (debug.on()) {
+            debug.frame(msSince(lastFlip), done, speed, audio.underruns(), audio.overruns());
+            lastFlip = SDL_GetPerformanceCounter();
+        }
     }
     if (videoMenu) saveVideoPrefs();  // no toast: nothing is drawn any more
     g_sram.flush();  // exit: before the scheduled return to Equinox fires

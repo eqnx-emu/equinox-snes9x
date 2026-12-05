@@ -27,6 +27,9 @@ public:
     // Muted: the sound fades out within one buffer and stays silent. Unmuting drops the
     // old samples, prefills again and fades in, so neither end clicks.
     void mute(bool muted);
+    // Since init: output buffers the ring could not fill, and pushes it had no room for.
+    size_t underruns() const { return resampler_ ? resampler_->underruns() : 0; }
+    size_t overruns() const { return overruns_; }
 
 private:
     static void callback(void* user, Uint8* out, int len);
@@ -36,4 +39,5 @@ private:
     std::unique_ptr<AudioResampler> resampler_;
     std::atomic<bool> muted_{false};
     bool silent_ = false;  // callback thread only
+    size_t overruns_ = 0;
 };
