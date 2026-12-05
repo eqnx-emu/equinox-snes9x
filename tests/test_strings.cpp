@@ -42,7 +42,7 @@ TEST_CASE("pause and video sheet strings") {
     CHECK(std::strcmp(tr(Lang::PtBR, Str::HintChoose), "Escolher") == 0);
     CHECK(std::strcmp(tr(Lang::PtBR, Str::HintBackToGame), "Voltar ao jogo") == 0);
     CHECK(std::strcmp(tr(Lang::EnUS, Str::HintChange), "Change") == 0);
-    CHECK(std::strcmp(tr(Lang::PtBR, Str::LastState), "Último estado salvo") == 0);
+    CHECK(std::strcmp(tr(Lang::PtBR, Str::Resumed), "De onde você parou") == 0);
     CHECK(std::strcmp(tr(Lang::PtBR, Str::SmoothOffWithFilter), "Desligada com filtro") == 0);
     CHECK(std::strcmp(tr(Lang::PtBR, Str::VideoHint), "As mudanças aparecem no jogo enquanto você escolhe") == 0);
 }

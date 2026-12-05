@@ -125,6 +125,10 @@ bool Core::load(const Rom& rom, const std::string& systemDir, const std::string&
     return true;
 }
 
+void Core::reset() {
+    if (loaded_) retro_reset();
+}
+
 void Core::runFrame() {
     if (loaded_) retro_run();
 }

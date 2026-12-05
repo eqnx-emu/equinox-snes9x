@@ -11,7 +11,7 @@ enum class Str {
     BorderBlack, VideoSaveFailed,
     FilterZfastCrt, FilterCrtEasymode, FilterCrtLottes, FilterCrtHyllian, FilterCrtGeom,
     Intensity, IntensityLight, IntensityMedium, IntensityStrong,
-    HintChoose, HintBackToGame, HintChange, LastState, SmoothOffWithFilter, VideoHint,
+    HintChoose, HintBackToGame, HintChange, SlotOf, SlotEmpty, Restart, RestartSure, ExitUnsaved, Resumed, SmoothOffWithFilter, VideoHint,
     DescNone, DescScanlines, DescNtsc, DescZfastCrt, DescCrtEasymode, DescCrtLottes, DescCrtHyllian,
     DescCrtGeom
 };

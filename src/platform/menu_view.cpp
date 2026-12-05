@@ -31,6 +31,13 @@ Uint32 letterAt(const std::string& s, size_t& i) {
         c = c << 6 | (static_cast<unsigned char>(s[i++]) & 0x3F);
     return c;
 }
+
+// "Espaço %d" with its number.
+std::string numbered(const char* format, int n) {
+    char buf[64];
+    std::snprintf(buf, sizeof buf, format, n);
+    return buf;
+}
 }  // namespace
 
 Lang systemLang() {
@@ -226,7 +233,7 @@ void MenuView::drawRoom(int x, int w, int pad, Hints hints) {
     }
 }
 
-void MenuView::drawStateCard(const StateCard& card, int x, int y, int w, Lang lang) {
+void MenuView::drawStateCard(const StateCard& card, int slot, int x, int y, int w, Lang lang) {
     constexpr int kThumbW = 112, kThumbH = 84;
     const Image* img = card.thumb;
     if (card.thumbVersion != thumbVersion_) {
@@ -251,8 +258,9 @@ void MenuView::drawStateCard(const StateCard& card, int x, int y, int w, Lang la
         tx += tw + kShadow + 16;
     }
     const int cy = y + kThumbH / 2;
-    drawText(fit(tr(lang, Str::LastState), Face::Text, 21, x + w - tx), Face::Text, 21, room_.ink, tx, cy - 14);
-    drawText(card.when, Face::Text, 20, fade(room_.ink, 0.78f), tx, cy + 14);
+    const std::string name = numbered(tr(lang, Str::SlotOf), slot);
+    drawText(fit(name, Face::Text, 21, x + w - tx), Face::Text, 21, room_.ink, tx, cy - 14);
+    drawText(card.when.empty() ? tr(lang, Str::SlotEmpty) : card.when, Face::Text, 20, fade(room_.ink, 0.78f), tx, cy + 14);
 }
 
 void MenuView::drawMenu(const Menu& menu, const PauseInfo& info, Lang lang) {
@@ -274,21 +282,27 @@ void MenuView::drawMenu(const Menu& menu, const PauseInfo& info, Lang lang) {
     }
     drawText(info.played, Face::Text, 20, muted, left, y - 4);
 
-    constexpr int kRowH = 44, kBigH = 66;
-    const Str labels[5] = {Str::Continue, Str::SaveState, Str::LoadState, Str::Video, Str::Exit};
-    y = 206;
-    for (int i = 0; i < 5; ++i) {
-        const std::string label = tr(lang, labels[i]);
-        if (static_cast<int>(menu.selected()) == i) {
-            drawText(label, Face::Title, shrink(label, Face::Title, 56, width), room_.ink, left, y + kBigH / 2);
+    constexpr int kRowH = 42, kBigH = 64;
+    const Str labels[6] = {Str::Continue, Str::SaveState, Str::LoadState, Str::Restart, Str::Video, Str::Exit};
+    y = 196;
+    for (int i = 0; i < 6; ++i) {
+        const MenuItem item = static_cast<MenuItem>(i);
+        const bool disabled = item == MenuItem::LoadState && !menu.hasState();
+        std::string label = tr(lang, labels[i]);
+        if (menu.selected() == item) {
+            if (menu.asking()) label = tr(lang, item == MenuItem::Restart ? Str::RestartSure : Str::ExitUnsaved);
+            const bool slots = item == MenuItem::SaveState || item == MenuItem::LoadState;
+            const int size = shrink(label, Face::Title, 56, slots ? width - 90 : width);
+            drawText(label, Face::Title, size, disabled ? fade(room_.ink, 0.45f) : room_.ink, left, y + kBigH / 2);
+            if (slots)
+                drawChoice(std::to_string(menu.slot()), left + textWidth(label, Face::Title, size) + 22, y + kBigH / 2);
             y += kBigH;
             continue;
         }
-        const bool disabled = i == static_cast<int>(MenuItem::LoadState) && !menu.hasState();
         drawText(label, Face::Thin, 32, fade(room_.ink, disabled ? 0.45f : 0.8f), left, y + kRowH / 2);
         y += kRowH;
     }
-    if (info.state) drawStateCard(*info.state, left, 490, width, lang);
+    drawStateCard(info.state, menu.slot(), left, 490, width, lang);
 }
 
 int MenuView::sheetLeft(int width) {
