@@ -1,9 +1,12 @@
 #include "menu.hpp"
 
+#include <algorithm>
+
 #include "paths.hpp"
+#include "speed.hpp"
 
 namespace {
-constexpr int kCount = 6;
+constexpr int kCount = 7;
 }
 
 void Menu::open() {
@@ -28,6 +31,12 @@ MenuAction Menu::down() {
 }
 
 MenuAction Menu::change(int dir) {
+    if (open_ && sel_ == MenuItem::Speed) {
+        const int next = std::clamp(speed_ + dir, 1, kMaxSpeed);
+        if (next == speed_) return MenuAction::None;
+        speed_ = next;
+        return MenuAction::ChangeSpeed;
+    }
     if (!open_ || (sel_ != MenuItem::SaveState && sel_ != MenuItem::LoadState)) return MenuAction::None;
     slot_ = (slot_ - 1 + dir + kStateSlots) % kStateSlots + 1;
     return MenuAction::ChangeSlot;
@@ -39,6 +48,9 @@ MenuAction Menu::confirm() {
         case MenuItem::Continue: open_ = false; return MenuAction::Close;
         case MenuItem::SaveState: return MenuAction::SaveState;
         case MenuItem::LoadState: return hasState_ ? MenuAction::LoadState : MenuAction::None;
+        case MenuItem::Speed:
+            speed_ = speed_ % kMaxSpeed + 1;
+            return MenuAction::ChangeSpeed;
         case MenuItem::Restart:
             if (asking_) return MenuAction::Restart;
             asking_ = true;

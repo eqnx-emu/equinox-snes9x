@@ -60,6 +60,7 @@ constexpr Pair kTable[] = {
     {"Trocar", "Change"},
     {"Espaço %d", "Slot %d"},
     {"Vazio", "Empty"},
+    {"Velocidade", "Speed"},
     {"Recomeçar", "Restart"},
     {"Recomeçar mesmo?", "Really restart?"},
     {"Sair sem salvar", "Exit without saving"},

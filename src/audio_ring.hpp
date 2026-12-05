@@ -17,6 +17,8 @@ public:
     // Returns how many real frames were read; the remainder of `frames` is silence.
     size_t read(int16_t* lr, size_t frames);
     size_t available() const;
+    // Drops what was not read. Consumer side, like read().
+    void clear();
 
 private:
     std::vector<int16_t> buf_;

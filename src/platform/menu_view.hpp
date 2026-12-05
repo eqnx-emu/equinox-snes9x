@@ -48,6 +48,8 @@ public:
     void drawMenu(const Menu& menu, const PauseInfo& info, Lang lang);
     // The same sheet without dimming, so the change shows beside it.
     void drawVideoMenu(const VideoMenu& menu, Lang lang);
+    // Over the game while it runs faster: "2x".
+    void drawSpeed(int speed);
     // Bottom-of-screen message.
     void drawToast(const std::string& text);
     // Full screen: message, plus a "Back to Equinox" hint (with an A badge) when withBack.

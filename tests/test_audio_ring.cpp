@@ -44,6 +44,19 @@ TEST_CASE("underflow fills silence") {
     for (size_t i = 4; i < 8; ++i) CHECK(out[i] == 0);
 }
 
+TEST_CASE("clear drops what was not read") {
+    AudioRing ring(4);
+    auto a = seq(1, 3);
+    ring.write(a.data(), 3);
+    ring.clear();
+    CHECK(ring.available() == 0);
+    auto b = seq(10, 2);
+    CHECK(ring.write(b.data(), 2) == 2);
+    std::vector<int16_t> out(4);
+    CHECK(ring.read(out.data(), 2) == 2);
+    CHECK(out == b);
+}
+
 TEST_CASE("wraps around the end") {
     AudioRing ring(4);
     auto a = seq(1, 3);

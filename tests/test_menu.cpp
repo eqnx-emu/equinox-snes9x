@@ -19,6 +19,8 @@ TEST_CASE("menu down wraps from Exit to Continue") {
     m.down();
     CHECK(m.selected() == MenuItem::LoadState);
     m.down();
+    CHECK(m.selected() == MenuItem::Speed);
+    m.down();
     CHECK(m.selected() == MenuItem::Restart);
     m.down();
     CHECK(m.selected() == MenuItem::Video);
@@ -57,10 +59,27 @@ TEST_CASE("menu left and right change the slot on the state items only") {
     CHECK(m.slot() == 2);
 }
 
-TEST_CASE("menu restarts on the second press") {
+TEST_CASE("menu speed goes from 1x to 3x and stops at the ends") {
     Menu m;
     m.open();
     for (int i = 0; i < 3; ++i) m.down();
+    CHECK(m.selected() == MenuItem::Speed);
+    CHECK(m.change(-1) == MenuAction::None);
+    CHECK(m.change(1) == MenuAction::ChangeSpeed);
+    CHECK(m.change(1) == MenuAction::ChangeSpeed);
+    CHECK(m.speed() == 3);
+    CHECK(m.change(1) == MenuAction::None);
+    CHECK(m.slot() == 1);
+    CHECK(m.confirm() == MenuAction::ChangeSpeed);
+    CHECK(m.speed() == 1);
+    CHECK(m.confirm() == MenuAction::ChangeSpeed);
+    CHECK(m.speed() == 2);
+}
+
+TEST_CASE("menu restarts on the second press") {
+    Menu m;
+    m.open();
+    for (int i = 0; i < 4; ++i) m.down();
     CHECK(m.selected() == MenuItem::Restart);
     CHECK(m.confirm() == MenuAction::None);
     CHECK(m.asking());
@@ -108,7 +127,7 @@ TEST_CASE("menu ignores input while closed") {
 TEST_CASE("menu confirm on Video opens the video menu") {
     Menu m;
     m.open();
-    for (int i = 0; i < 4; ++i) m.down();
+    for (int i = 0; i < 5; ++i) m.down();
     CHECK(m.selected() == MenuItem::Video);
     CHECK(m.confirm() == MenuAction::OpenVideo);
     CHECK(m.isOpen());

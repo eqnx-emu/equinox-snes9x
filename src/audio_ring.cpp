@@ -9,6 +9,8 @@ size_t AudioRing::available() const {
     return head_.load(std::memory_order_acquire) - tail_.load(std::memory_order_acquire);
 }
 
+void AudioRing::clear() { tail_.store(head_.load(std::memory_order_acquire), std::memory_order_release); }
+
 size_t AudioRing::write(const int16_t* lr, size_t frames) {
     const size_t head = head_.load(std::memory_order_relaxed);
     const size_t tail = tail_.load(std::memory_order_acquire);
