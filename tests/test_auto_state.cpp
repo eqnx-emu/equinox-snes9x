@@ -42,3 +42,16 @@ TEST_CASE("a save file is known by its contents") {
     CHECK(saveFileId(path) == first);
     std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("a save file cut short is known by the copy the game reads") {
+    const auto dir = std::filesystem::temp_directory_path() / "eqx_auto_state_cut";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const std::string path = (dir / "Game.srm").string();
+    REQUIRE(writeFileAtomic(path + ".bak", Bytes{1, 2, 3, 4}));
+    const uint64_t whole = saveFileId(path + ".bak");
+    REQUIRE(writeFileAtomic(path, Bytes{1, 2}));
+    CHECK(saveFileId(path, 4) == whole);
+    CHECK(saveFileId(path) != whole);
+    std::filesystem::remove_all(dir);
+}

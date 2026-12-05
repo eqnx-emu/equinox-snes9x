@@ -23,8 +23,8 @@ uint64_t idOf(std::span<const uint8_t> d) {
 
 }  // namespace
 
-uint64_t saveFileId(const std::string& path) {
-    const auto save = readFileWithRecovery(path);
+uint64_t saveFileId(const std::string& path, size_t size) {
+    const auto save = readFileWithRecovery(path, size ? std::optional<size_t>(size) : std::nullopt);
     return save ? idOf(*save) : 0;
 }
 

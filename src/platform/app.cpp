@@ -114,11 +114,12 @@ public:
         submitIfChanged();
     }
     // Writes now if the content changed, and waits until it is done.
-    void flush() {
-        if (!core_) return;
+    // False when the write failed.
+    bool flush() {
+        if (!core_) return true;
         submitIfChanged();
         writer_->waitIdle();
-        checkFailure();
+        return !checkFailure();
     }
 
 private:
@@ -136,11 +137,12 @@ private:
         lastHash_ = h;
         writer_->submit(std::vector<uint8_t>(ram.begin(), ram.end()));
     }
-    void checkFailure() {
-        if (!writer_->takeFailure()) return;
+    bool checkFailure() {
+        if (!writer_->takeFailure()) return false;
         std::fprintf(stderr, "could not save %s\n", path_.c_str());
         lastHash_ = ~hash(core_->saveRam());  // force a retry on the next trigger
         g_toasts.saveFailed(g_lang);
+        return true;
     }
     Core* core_ = nullptr;
     std::string path_;
@@ -353,14 +355,15 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
     };
 
     // Exit keeps the place the game was at, and the next start goes back to it.
+    auto saveId = [&] { return saveFileId(saveFile, core.saveRam().size()); };
     auto saveAuto = [&] {
         const auto st = core.serialize();
-        if (!st.empty() && writeFileAtomic(autoFile, packAutoState(st, saveFileId(saveFile)))) return true;
+        if (!st.empty() && writeFileAtomic(autoFile, packAutoState(st, saveId()))) return true;
         std::fprintf(stderr, "could not write state %s\n", autoFile.c_str());
         return false;
     };
     if (const auto file = readFileWithRecovery(autoFile))
-        if (const auto st = unpackAutoState(*file, saveFileId(saveFile))) {
+        if (const auto st = unpackAutoState(*file, saveId())) {
             const auto fresh = core.serialize();
             if (core.unserialize(*st)) {
                 g_toasts.show(tr(g_lang, Str::Resumed));
@@ -444,12 +447,12 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
                 case MenuAction::ChangeSlot: showSlot(); break;
                 case MenuAction::Restart:
                     core.reset();
+                    std::remove(autoFile.c_str());  // a later start must not undo it
                     closeMenu();
                     break;
                 case MenuAction::OpenVideo: videoMenu.emplace(videoSettings); break;
                 case MenuAction::Exit:
-                    g_sram.flush();
-                    if (!menu.asking() && !saveAuto()) {
+                    if (const bool saved = g_sram.flush(); !menu.asking() && !(saveAuto() && saved)) {
                         menu.ask();
                         g_toasts.show(tr(g_lang, Str::SaveFailed));
                         break;
