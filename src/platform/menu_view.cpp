@@ -5,70 +5,31 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstring>
-#include <iterator>
 
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
 
 namespace {
-constexpr SDL_Color kPanel{0x14, 0x1a, 0x29, 255};
-constexpr SDL_Color kLine{0x2a, 0x33, 0x50, 255};
-constexpr SDL_Color kCard{0x1b, 0x22, 0x34, 255};
-constexpr SDL_Color kAmber{0xf5, 0xb5, 0x44, 255};
-constexpr SDL_Color kAmberSoft{0xf5, 0xb5, 0x44, 36};
-constexpr SDL_Color kText{0xe8, 0xeb, 0xf2, 255};
-constexpr SDL_Color kSecondary{0x9a, 0xa3, 0xb8, 255};
-constexpr SDL_Color kDisabled{0x6b, 0x74, 0x88, 255};
-constexpr SDL_Color kDesc{0xc9, 0xcf, 0xdc, 255};
-constexpr SDL_Color kDot{0x4a, 0x54, 0x70, 255};
-constexpr SDL_Color kSegment{0x0e, 0x13, 0x20, 255};
 constexpr int kScreenW = 1280, kScreenH = 720;
-constexpr int kPauseW = 480, kVideoW = 560, kPad = 32;
+constexpr int kFloorY = 598;
+constexpr int kPauseW = 480, kVideoW = 560, kPad = 40;
+constexpr int kShadow = 8;
+constexpr int kKey = 34;
 constexpr Uint32 kSlideMs = 180;
 
-struct Seg {
-    float x0, y0, x1, y1;
-};
-
-// Icons are 2-unit strokes on a 24-unit grid, the way line icons are drawn.
-constexpr Seg kPlay[] = {{7, 4.5f, 7, 19.5f}, {7, 19.5f, 19, 12}, {19, 12, 7, 4.5f}};
-constexpr Seg kSave[] = {{12, 3, 12, 14}, {7.5f, 9.5f, 12, 14}, {12, 14, 16.5f, 9.5f},
-                         {4, 15, 4, 19}, {4, 19, 20, 19}, {20, 19, 20, 15}};
-constexpr Seg kLoad[] = {{12, 14, 12, 3}, {7.5f, 7.5f, 12, 3}, {12, 3, 16.5f, 7.5f},
-                         {4, 15, 4, 19}, {4, 19, 20, 19}, {20, 19, 20, 15}};
-constexpr Seg kScreen[] = {{3, 4, 21, 4}, {21, 4, 21, 16}, {21, 16, 3, 16}, {3, 16, 3, 4},
-                           {9, 20, 15, 20}, {12, 16, 12, 20}};
-constexpr Seg kExit[] = {{14, 4, 5, 4}, {5, 4, 5, 20}, {5, 20, 14, 20}, {10, 12, 20, 12},
-                         {16.5f, 8.5f, 20, 12}, {20, 12, 16.5f, 15.5f}};
-
-std::pair<const Seg*, size_t> segments(MenuItem icon) {
-    switch (icon) {
-        case MenuItem::Continue: return {kPlay, std::size(kPlay)};
-        case MenuItem::SaveState: return {kSave, std::size(kSave)};
-        case MenuItem::LoadState: return {kLoad, std::size(kLoad)};
-        case MenuItem::Video: return {kScreen, std::size(kScreen)};
-        case MenuItem::Exit: return {kExit, std::size(kExit)};
-    }
-    return {kPlay, 0};
+SDL_Color fade(SDL_Color c, float alpha) {
+    c.a = static_cast<Uint8>(std::lround(255 * alpha));
+    return c;
 }
 
-float distToSeg(float x, float y, const Seg& s) {
-    const float dx = s.x1 - s.x0, dy = s.y1 - s.y0;
-    const float len2 = dx * dx + dy * dy;
-    float t = len2 > 0 ? ((x - s.x0) * dx + (y - s.y0) * dy) / len2 : 0;
-    t = std::clamp(t, 0.0f, 1.0f);
-    const float ex = s.x0 + t * dx - x, ey = s.y0 + t * dy - y;
-    return std::sqrt(ex * ex + ey * ey);
-}
-
-// Whether a point of the icon is inked; x and y go from 0 to 24.
-bool iconCovers(MenuItem icon, float x, float y) {
-    const auto [segs, n] = segments(icon);
-    for (size_t i = 0; i < n; ++i)
-        if (distToSeg(x, y, segs[i]) <= 1.0f) return true;
-    return false;
+// The next letter of a UTF-8 text; moves i past it.
+Uint32 letterAt(const std::string& s, size_t& i) {
+    const auto lead = static_cast<unsigned char>(s[i++]);
+    Uint32 c = lead < 0x80 ? lead : lead < 0xE0 ? lead & 0x1F : lead < 0xF0 ? lead & 0x0F : lead & 0x07;
+    while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80)
+        c = c << 6 | (static_cast<unsigned char>(s[i++]) & 0x3F);
+    return c;
 }
 }  // namespace
 
@@ -91,8 +52,9 @@ Lang systemLang() {
 
 MenuView::~MenuView() { shutdown(); }
 
-bool MenuView::init(SDL_Renderer* renderer) {
+bool MenuView::init(SDL_Renderer* renderer, const Room& room) {
     r_ = renderer;
+    room_ = room;
     if (TTF_Init() != 0) {
         std::fprintf(stderr, "TTF_Init failed: %s\n", TTF_GetError());
         return false;
@@ -102,14 +64,12 @@ bool MenuView::init(SDL_Renderer* renderer) {
     PlFontData pf{};
     if (R_SUCCEEDED(plInitialize(PlServiceType_User)) &&
         R_SUCCEEDED(plGetSharedFontByType(&pf, PlSharedFontType_Standard)) && pf.address) {
-        fontData_.assign(static_cast<const char*>(pf.address), pf.size);
+        systemFont_.assign(static_cast<const char*>(pf.address), pf.size);
     } else {
-        std::fprintf(stderr, "shared system font unavailable; menu text will not draw\n");
+        std::fprintf(stderr, "shared system font unavailable\n");
     }
-#else
-    std::fprintf(stderr, "no system font on this platform; menu text will not draw\n");
 #endif
-    return !fontData_.empty();
+    return font(Face::Text, 20) || !systemFont_.empty();
 }
 
 void MenuView::shutdown() {
@@ -129,7 +89,7 @@ void MenuView::shutdown() {
         plExit();
 #endif
     }
-    fontData_.clear();
+    systemFont_.clear();
 }
 
 void MenuView::setScreenHeight(int h) {
@@ -148,22 +108,37 @@ MenuView::Scaled::~Scaled() { SDL_RenderSetScale(r_, 1.0f, 1.0f); }
 int MenuView::screenPx(int px) const { return static_cast<int>(std::lround(px * scale_)); }
 
 // Fonts open at the screen's pixel size, so docked text is rendered at 1080p, not enlarged.
-TTF_Font* MenuView::font(int px) {
-    if (fontData_.empty()) return nullptr;
+TTF_Font* MenuView::font(Face face, int px) {
     const int sp = screenPx(px);
-    auto it = fonts_.find(sp);
+    const auto it = fonts_.find({face, sp});
     if (it != fonts_.end()) return it->second;
-    SDL_RWops* rw = SDL_RWFromConstMem(fontData_.data(), static_cast<int>(fontData_.size()));
-    TTF_Font* f = rw ? TTF_OpenFontRW(rw, 1, sp) : nullptr;
-    if (!f) std::fprintf(stderr, "TTF_OpenFontRW(%d) failed: %s\n", sp, TTF_GetError());
-    fonts_[sp] = f;
-    return f;
+    TTF_Font* f = nullptr;
+    switch (face) {
+        case Face::Title: f = TTF_OpenFont("romfs:/fonts/big_shoulders_900.ttf", sp); break;
+        case Face::Thin: f = TTF_OpenFont("romfs:/fonts/big_shoulders_700.ttf", sp); break;
+        case Face::Text: f = TTF_OpenFont("romfs:/fonts/hanken_grotesk_600.ttf", sp); break;
+        case Face::System:
+            if (!systemFont_.empty())
+                f = TTF_OpenFontRW(SDL_RWFromConstMem(systemFont_.data(), static_cast<int>(systemFont_.size())), 1, sp);
+            break;
+    }
+    if (!f) std::fprintf(stderr, "menu font %d at %d px: %s\n", static_cast<int>(face), sp, TTF_GetError());
+    return fonts_[{face, sp}] = f;
 }
 
-const MenuView::Cached* MenuView::text(const std::string& s, int px, SDL_Color c) {
+TTF_Font* MenuView::fontFor(const std::string& s, Face face, int px) {
+    TTF_Font* f = font(face, px);
+    for (size_t i = 0; f && i < s.size();)
+        if (!TTF_GlyphIsProvided32(f, letterAt(s, i))) f = nullptr;
+    if (f) return f;
+    TTF_Font* system = font(Face::System, px);
+    return system ? system : font(face, px);
+}
+
+const MenuView::Cached* MenuView::text(const std::string& s, Face face, int px, SDL_Color c) {
     if (s.empty()) return nullptr;
     char key[32];
-    std::snprintf(key, sizeof key, "%d|%02x%02x%02x|", px, c.r, c.g, c.b);
+    std::snprintf(key, sizeof key, "%d|%d|%02x%02x%02x|", static_cast<int>(face), px, c.r, c.g, c.b);
     const std::string k = std::string(key) + s;
     auto it = cache_.find(k);
     if (it != cache_.end()) return it->second.tex ? &it->second : nullptr;
@@ -174,7 +149,8 @@ const MenuView::Cached* MenuView::text(const std::string& s, int px, SDL_Color c
         cache_.clear();
     }
     Cached out;
-    if (TTF_Font* f = font(px)) {
+    if (TTF_Font* f = fontFor(s, face, px)) {
+        c.a = 255;
         if (SDL_Surface* surf = TTF_RenderUTF8_Blended(f, s.c_str(), c)) {
             out.tex = SDL_CreateTextureFromSurface(r_, surf);
             out.w = surf->w;
@@ -186,63 +162,45 @@ const MenuView::Cached* MenuView::text(const std::string& s, int px, SDL_Color c
     return slot.tex ? &slot : nullptr;
 }
 
-int MenuView::textWidth(const std::string& s, int px) {
+int MenuView::textWidth(const std::string& s, Face face, int px) {
     int w = 0, h = 0;
-    if (TTF_Font* f = font(px)) TTF_SizeUTF8(f, s.c_str(), &w, &h);
+    if (TTF_Font* f = fontFor(s, face, px)) TTF_SizeUTF8(f, s.c_str(), &w, &h);
     return static_cast<int>(std::ceil(w / scale_));
 }
 
-std::string MenuView::fit(const std::string& s, int px, int maxW) {
-    if (textWidth(s, px) <= maxW) return s;
+std::string MenuView::fit(const std::string& s, Face face, int px, int maxW) {
+    if (textWidth(s, face, px) <= maxW) return s;
     std::string t = s;
     while (!t.empty()) {
         size_t n = t.size() - 1;  // drop one whole UTF-8 character
         while (n > 0 && (static_cast<unsigned char>(t[n]) & 0xC0) == 0x80) --n;
         t.resize(n);
-        if (textWidth(t + "...", px) <= maxW) break;
+        if (textWidth(t + "...", face, px) <= maxW) break;
     }
     return t + "...";
 }
 
-void MenuView::drawText(const std::string& s, int px, SDL_Color c, int x, int y, int align) {
-    const Cached* t = text(s, px, c);
+int MenuView::shrink(const std::string& s, Face face, int px, int maxW) {
+    const int w = textWidth(s, face, px);
+    return w > maxW ? px * maxW / w : px;
+}
+
+void MenuView::drawText(const std::string& s, Face face, int px, SDL_Color c, int x, int cy, int align) {
+    const Cached* t = text(s, face, px, c);
     if (!t) return;
     // The texture is in screen pixels: place it on whole screen pixels so it copies 1:1.
     const float w = t->w / scale_, h = t->h / scale_;
-    float dx = static_cast<float>(x);
-    if (align == 1) dx -= w / 2;
-    else if (align == 2) dx -= w;
     const auto snap = [&](float v) { return std::round(v * scale_) / scale_; };
-    const SDL_FRect dst{snap(dx), snap(static_cast<float>(y)), w, h};
+    const SDL_FRect dst{snap(align == 1 ? x - w / 2 : x), snap(cy - h / 2), w, h};
+    SDL_SetTextureAlphaMod(t->tex, c.a);
     SDL_RenderCopyF(r_, t->tex, nullptr, &dst);
 }
 
-// Rounded rectangle: a middle band plus one inset scanline per corner row.
-void MenuView::fillRound(int x, int y, int w, int h, int r, SDL_Color c) {
-    r = std::min({r, w / 2, h / 2});
+void MenuView::fill(int x, int y, int w, int h, SDL_Color c) {
     SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(r_, c.r, c.g, c.b, c.a);
-    const SDL_Rect mid{x, y + r, w, h - 2 * r};
-    SDL_RenderFillRect(r_, &mid);
-    for (int i = 0; i < r; ++i) {
-        const double dy = r - i - 0.5;
-        const int inset = r - static_cast<int>(std::lround(std::sqrt(double(r) * r - dy * dy)));
-        const SDL_Rect top{x + inset, y + i, w - 2 * inset, 1};
-        const SDL_Rect bot{x + inset, y + h - 1 - i, w - 2 * inset, 1};
-        SDL_RenderFillRect(r_, &top);
-        SDL_RenderFillRect(r_, &bot);
-    }
-}
-
-void MenuView::drawTextMid(const std::string& s, int px, SDL_Color c, int x, int cy, int align) {
-    const Cached* t = text(s, px, c);
-    if (!t) return;
-    drawText(s, px, c, x, cy - static_cast<int>(std::lround(t->h / scale_ / 2)), align);
-}
-
-void MenuView::outlineRound(int x, int y, int w, int h, int r, SDL_Color line, SDL_Color inside) {
-    fillRound(x, y, w, h, r, line);
-    fillRound(x + 1, y + 1, w - 2, h - 2, std::max(0, r - 1), inside);
+    const SDL_Rect rect{x, y, w, h};
+    SDL_RenderFillRect(r_, &rect);
 }
 
 void MenuView::triangle(float x0, float y0, float x1, float y1, float x2, float y2, SDL_Color c) {
@@ -250,37 +208,26 @@ void MenuView::triangle(float x0, float y0, float x1, float y1, float x2, float 
     SDL_RenderGeometry(r_, nullptr, v, 3, nullptr, 0);
 }
 
-void MenuView::badgeA(int cx, int cy, int r) {
-    fillRound(cx - r, cy - r, 2 * r, 2 * r, r, kAmber);
-    drawTextMid("A", r * 6 / 5, kPanel, cx, cy, 1);
-}
+void MenuView::drawRoom(int x, int w, int pad, Hints hints) {
+    fill(x, 0, w, kFloorY, room_.wall);
+    const int px = std::min(820, w * 90 / std::max(1, textWidth(room_.name, Face::Title, 100)));
+    drawText(room_.name, Face::Title, px, room_.letters, x + w / 2, 330, 1);
+    fill(x, kFloorY, w, kScreenH - kFloorY, room_.floor);
 
-void MenuView::drawHints(std::initializer_list<std::pair<Key, std::string>> hints, int rightX, int cy) {
-    constexpr int kKey = 26, kGap = 8, kBetween = 24, kPx = 17;
-    const auto keyW = [](Key k) { return k == Key::LeftRight ? 46 : kKey; };
-    int total = 0;
-    for (const auto& [k, label] : hints) total += keyW(k) + kGap + textWidth(label, kPx) + kBetween;
-    int x = rightX - (total - kBetween);
-    for (const auto& [k, label] : hints) {
-        const int w = keyW(k);
-        outlineRound(x, cy - kKey / 2, w, kKey, kKey / 2, kSecondary, kPanel);
-        outlineRound(x + 1, cy - kKey / 2 + 1, w - 2, kKey - 2, kKey / 2 - 1, kSecondary, kPanel);
-        if (k == Key::LeftRight) {
-            const float mx = x + w / 2.0f, y0 = static_cast<float>(cy);
-            triangle(mx - 5, y0 - 5, mx - 5, y0 + 5, mx - 12, y0, kSecondary);
-            triangle(mx + 5, y0 - 5, mx + 5, y0 + 5, mx + 12, y0, kSecondary);
-        } else {
-            drawTextMid(k == Key::A ? "A" : "B", 14, kSecondary, x + w / 2, cy, 1);
-        }
-        x += w + kGap;
-        drawTextMid(label, kPx, kSecondary, x, cy);
-        x += textWidth(label, kPx) + kBetween;
+    constexpr int kPx = 22, kGap = 12, kBetween = 28, kCy = 650;
+    int hx = x + pad;
+    for (const auto& [key, label] : hints) {
+        const int keyW = std::max(kKey, textWidth(key, Face::Text, kPx) + 14);
+        fill(hx, kCy - kKey / 2, keyW, kKey, room_.ink);
+        drawText(key, Face::Text, kPx, room_.floor, hx + keyW / 2, kCy, 1);
+        hx += keyW + kGap;
+        drawText(label, Face::Text, kPx, room_.ink, hx, kCy);
+        hx += textWidth(label, Face::Text, kPx) + kBetween;
     }
 }
 
 void MenuView::drawStateCard(const StateCard& card, int x, int y, int w, Lang lang) {
-    constexpr int kH = 112, kThumbW = 112, kThumbH = 84;
-    fillRound(x, y, w, kH, 16, kCard);
+    constexpr int kThumbW = 112, kThumbH = 84;
     const Image* img = card.thumb;
     if (card.thumbVersion != thumbVersion_) {
         if (thumbTex_) SDL_DestroyTexture(thumbTex_);
@@ -294,63 +241,54 @@ void MenuView::drawStateCard(const StateCard& card, int x, int y, int w, Lang la
             }
         }
     }
-    const SDL_Rect frame{x + 14, y + 14, kThumbW, kThumbH};
-    SDL_SetRenderDrawColor(r_, kLine.r, kLine.g, kLine.b, 255);
-    SDL_RenderFillRect(r_, &frame);
+    int tx = x;
     if (thumbTex_ && img && img->w > 0 && img->h > 0) {
         const float k = std::min(kThumbW / float(img->w), kThumbH / float(img->h));
-        const float w2 = img->w * k, h2 = img->h * k;
-        const SDL_FRect dst{frame.x + (kThumbW - w2) / 2, frame.y + (kThumbH - h2) / 2, w2, h2};
-        SDL_RenderCopyF(r_, thumbTex_, nullptr, &dst);
+        const int tw = static_cast<int>(std::lround(img->w * k)), th = static_cast<int>(std::lround(img->h * k));
+        const SDL_Rect dst{x, y + (kThumbH - th) / 2, tw, th};
+        fill(dst.x + kShadow, dst.y + kShadow, tw, th, room_.floor);
+        SDL_RenderCopy(r_, thumbTex_, nullptr, &dst);
+        tx += tw + kShadow + 16;
     }
-    const int tx = x + 14 + kThumbW + 16;
-    drawTextMid(fit(tr(lang, Str::LastState), 18, x + w - tx - 12), 18, kText, tx, y + 44);
-    drawTextMid(card.when, 16, kSecondary, tx, y + 72);
+    const int cy = y + kThumbH / 2;
+    drawText(fit(tr(lang, Str::LastState), Face::Text, 21, x + w - tx), Face::Text, 21, room_.ink, tx, cy - 14);
+    drawText(card.when, Face::Text, 20, fade(room_.ink, 0.78f), tx, cy + 14);
 }
 
 void MenuView::drawMenu(const Menu& menu, const PauseInfo& info, Lang lang) {
     const Scaled scaled(*this);
-    SDL_SetRenderDrawBlendMode(r_, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(r_, 6, 9, 18, 148);
-    const SDL_Rect all{0, 0, kScreenW, kScreenH};
-    SDL_RenderFillRect(r_, &all);
+    fill(0, 0, kScreenW, kScreenH, SDL_Color{0, 0, 0, 120});
 
     const int px = sheetLeft(kPauseW);
-    fillRound(px, 0, kPauseW, kScreenH, 0, kPanel);
-    fillRound(px, 0, 1, kScreenH, 0, kLine);
-    const int left = px + kPad, width = kPauseW - 2 * kPad, textX = left + 12;
+    drawRoom(px, kPauseW, kPad, {{"A", tr(lang, Str::HintChoose)}, {"B", tr(lang, Str::HintBackToGame)}});
+    const int left = px + kPad, width = kPauseW - 2 * kPad;
 
-    int y = 40;
-    drawText(info.console, 17, kSecondary, textX, y);
-    y += 28;
-    const auto lines = wrapLines(info.title, width - 24, [&](const std::string& t) { return textWidth(t, 30); }, 2);
-    for (const std::string& line : lines) {
-        drawText(line, 30, kText, textX, y);
-        y += 38;
+    const SDL_Color muted = fade(room_.ink, 0.78f);
+    int y = 46;
+    drawText(info.console, Face::Text, 20, muted, left, y);
+    y += 36;
+    const auto measure = [&](const std::string& t) { return textWidth(t, Face::Title, 38); };
+    for (const std::string& line : wrapLines(info.title, width, measure, 2)) {
+        drawText(line, Face::Title, 38, room_.ink, left, y);
+        y += 40;
     }
-    y += 4;
-    drawText(info.played, 17, kSecondary, textX, y);
-    y += 24 + 28;
+    drawText(info.played, Face::Text, 20, muted, left, y - 4);
 
-    constexpr int kRowH = 60, kRowGap = 4;
+    constexpr int kRowH = 44, kBigH = 66;
     const Str labels[5] = {Str::Continue, Str::SaveState, Str::LoadState, Str::Video, Str::Exit};
-    for (int i = 0; i < 5; ++i, y += kRowH + kRowGap) {
-        const bool disabled = i == static_cast<int>(MenuItem::LoadState) && !menu.hasState();
-        const bool sel = static_cast<int>(menu.selected()) == i;
-        const SDL_Color c = disabled ? kDisabled : (sel ? kAmber : kText);
-        const int cy = y + kRowH / 2;
-        if (sel) {
-            fillRound(left, y, width, kRowH, 14, kAmberSoft);
-            badgeA(left + width - 16 - 15, cy, 15);
+    y = 206;
+    for (int i = 0; i < 5; ++i) {
+        const std::string label = tr(lang, labels[i]);
+        if (static_cast<int>(menu.selected()) == i) {
+            drawText(label, Face::Title, shrink(label, Face::Title, 56, width), room_.ink, left, y + kBigH / 2);
+            y += kBigH;
+            continue;
         }
-        drawIcon(static_cast<MenuItem>(i), left + 16 + 13, cy, 26, c);
-        drawTextMid(tr(lang, labels[i]), 24, c, left + 60, cy);
+        const bool disabled = i == static_cast<int>(MenuItem::LoadState) && !menu.hasState();
+        drawText(label, Face::Thin, 32, fade(room_.ink, disabled ? 0.45f : 0.8f), left, y + kRowH / 2);
+        y += kRowH;
     }
-    y += 24 - kRowGap;
-    if (info.state) drawStateCard(*info.state, left, y, width, lang);
-
-    drawHints({{Key::A, tr(lang, Str::HintChoose)}, {Key::B, tr(lang, Str::HintBackToGame)}}, left + width,
-              kScreenH - 28 - 13);
+    if (info.state) drawStateCard(*info.state, left, 490, width, lang);
 }
 
 int MenuView::sheetLeft(int width) {
@@ -362,173 +300,106 @@ int MenuView::sheetLeft(int width) {
     return kScreenW - static_cast<int>(std::lround(width * eased));
 }
 
-// Drawn once per size with 4x4 samples per pixel, white, and tinted when used.
-void MenuView::drawIcon(MenuItem icon, int cx, int cy, int size, SDL_Color c) {
-    const int n = screenPx(size);
-    const std::string key = "icon|" + std::to_string(static_cast<int>(icon)) + "|" + std::to_string(n);
-    auto it = cache_.find(key);
-    if (it == cache_.end()) {
-        Cached out;
-        if (SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormat(0, n, n, 32, SDL_PIXELFORMAT_RGBA32)) {
-            SDL_LockSurface(surf);
-            for (int y = 0; y < n; ++y) {
-                auto* row = reinterpret_cast<Uint32*>(static_cast<Uint8*>(surf->pixels) + y * surf->pitch);
-                for (int x = 0; x < n; ++x) {
-                    int hits = 0;
-                    for (int j = 0; j < 4; ++j)
-                        for (int i = 0; i < 4; ++i)
-                            hits += iconCovers(icon, (x + (i + .5f) / 4) * 24 / n,
-                                               (y + (j + .5f) / 4) * 24 / n);
-                    row[x] = SDL_MapRGBA(surf->format, 255, 255, 255, static_cast<Uint8>(hits * 255 / 16));
-                }
-            }
-            SDL_UnlockSurface(surf);
-            out.tex = SDL_CreateTextureFromSurface(r_, surf);
-            if (out.tex) SDL_SetTextureBlendMode(out.tex, SDL_BLENDMODE_BLEND);
-            out.w = out.h = n;
-            SDL_FreeSurface(surf);
-        }
-        it = cache_.emplace(key, out).first;
-    }
-    if (!it->second.tex) return;
-    SDL_SetTextureColorMod(it->second.tex, c.r, c.g, c.b);
-    const SDL_FRect dst{cx - size / 2.0f, cy - size / 2.0f, float(size), float(size)};
-    SDL_RenderCopyF(r_, it->second.tex, nullptr, &dst);
-}
-
-void MenuView::drawValueRow(const std::string& name, const std::string& value, bool sel, bool enabled, int x,
-                            int y, int w, int h, int valuePx, bool fill) {
-    const int cy = y + h / 2, right = x + w - 16;
-    if (sel && fill) fillRound(x, y, w, h, 14, kAmberSoft);
-    drawTextMid(name, 22, enabled ? (sel ? kAmber : kText) : kDisabled, x + 16, cy);
-    if (!enabled) {
-        drawTextMid(value, valuePx, kDisabled, right, cy, 2);
-        return;
-    }
-    if (!sel) {
-        drawTextMid(value, valuePx, kText, right, cy, 2);
-        return;
-    }
-    // Arrows either side of the value on the current row (drawn: the font may lack the glyphs).
-    const float fy = static_cast<float>(cy);
-    triangle(right - 8.0f, fy - 6, right - 8.0f, fy + 6, static_cast<float>(right), fy, kAmber);
-    const int valueRight = right - 22;
-    drawTextMid(value, valuePx, kText, valueRight, cy, 2);
-    const float lx = static_cast<float>(valueRight - textWidth(value, valuePx) - 14);
-    triangle(lx, fy - 6, lx, fy + 6, lx - 8, fy, kAmber);
+void MenuView::drawChoice(const std::string& value, int x, int cy) {
+    const float fy = static_cast<float>(cy), fx = static_cast<float>(x);
+    triangle(fx, fy, fx + 13, fy - 9, fx + 13, fy + 9, room_.ink);
+    drawText(value, Face::Text, 25, room_.ink, x + 26, cy);
+    const int end = x + 26 + textWidth(value, Face::Text, 25) + 13;
+    triangle(end + 13.0f, fy, float(end), fy - 9, float(end), fy + 9, room_.ink);
 }
 
 void MenuView::drawVideoMenu(const VideoMenu& menu, Lang lang) {
     const Scaled scaled(*this);
     const int px = sheetLeft(kVideoW);
-    fillRound(px, 0, kVideoW, kScreenH, 0, kPanel);
-    fillRound(px, 0, 1, kScreenH, 0, kLine);
-    const int left = px + kPad, width = kVideoW - 2 * kPad, right = left + width - 16;
+    drawRoom(px, kVideoW, kPad, {{"< >", tr(lang, Str::HintChange)}, {"B", tr(lang, Str::Back)}});
+    const int left = px + kPad, width = kVideoW - 2 * kPad;
+    const SDL_Color muted = fade(room_.ink, 0.78f);
 
-    drawText(tr(lang, Str::VideoTitle), 30, kText, left + 12, 40);
-    drawText(tr(lang, Str::VideoHint), 17, kSecondary, left + 12, 84);
+    drawText(tr(lang, Str::VideoTitle), Face::Title, 38, room_.ink, left, 52);
+    const std::string hint = tr(lang, Str::VideoHint);
+    drawText(hint, Face::Text, shrink(hint, Face::Text, 20, width), muted, left, 90);
 
     const VideoSettings& s = menu.settings();
-    const VideoRow cur = menu.cursor();
-    const auto sel = [&](VideoRow r) { return cur == r; };
-    constexpr int kH = 56, kGap = 4;
-    int y = 130;
-
-    drawValueRow(tr(lang, Str::Size), tr(lang, label(s.size)), sel(VideoRow::Size), true, left, y, width, kH, 22);
-    y += kH + kGap;
-
+    struct Row {
+        VideoRow id;
+        Str name;
+        std::string value;
+    };
     const bool smoothOn = menu.rowEnabled(VideoRow::Smooth);
-    drawValueRow(tr(lang, Str::Smoothing), smoothOn ? tr(lang, label(s.smooth)) : tr(lang, Str::SmoothOffWithFilter),
-                 sel(VideoRow::Smooth), smoothOn, left, y, width, kH, smoothOn ? 22 : 17);
-    y += kH + kGap;
-
-    if (sel(VideoRow::Filter)) {
-        // Opened: what the filter looks like, and where it sits in the list.
-        constexpr int kOpenH = 92;
-        fillRound(left, y, width, kOpenH, 14, kAmberSoft);
-        drawValueRow(tr(lang, Str::Filter), tr(lang, label(s.filter)), true, true, left, y + 2, width, 56, 22, false);
-        const int cy2 = y + 68;
-        constexpr int kDotsW = 7 * 8 + 22 + 7 * 6;
-        drawTextMid(fit(tr(lang, description(s.filter)), 16, width - 32 - kDotsW - 16), 16, kDesc, left + 16, cy2);
-        int dx = right - kDotsW;
-        for (int i = 0; i < kFilterCount; ++i) {
-            const bool on = i == static_cast<int>(s.filter);
-            const int dw = on ? 22 : 8;
-            fillRound(dx, cy2 - 4, dw, 8, 4, on ? kAmber : kDot);
-            dx += dw + 6;
+    const Row rows[] = {
+        {VideoRow::Size, Str::Size, tr(lang, label(s.size))},
+        {VideoRow::Smooth, Str::Smoothing, tr(lang, smoothOn ? label(s.smooth) : Str::SmoothOffWithFilter)},
+        {VideoRow::Filter, Str::Filter, tr(lang, label(s.filter))},
+        {VideoRow::Intensity, Str::Intensity, menu.rowEnabled(VideoRow::Intensity) ? tr(lang, label(s.intensity)) : "—"},
+        {VideoRow::Border, Str::Border, menu.rowEnabled(VideoRow::Border) ? tr(lang, label(s.border)) : "—"},
+    };
+    constexpr int kRowH = 46, kBigH = 62, kValueH = 40;
+    int y = 126;
+    for (const Row& row : rows) {
+        const std::string name = tr(lang, row.name);
+        if (menu.cursor() != row.id) {
+            const SDL_Color c = fade(room_.ink, menu.rowEnabled(row.id) ? 0.8f : 0.45f);
+            const int cy = y + kRowH / 2;
+            drawText(name, Face::Thin, 32, c, left, cy);
+            drawText(row.value, Face::Text, 21, c, left + textWidth(name, Face::Thin, 32) + 14, cy + 3);
+            y += kRowH;
+            continue;
         }
-        y += kOpenH + kGap;
-    } else {
-        drawValueRow(tr(lang, Str::Filter), tr(lang, label(s.filter)), false, true, left, y, width, kH, 22);
-        y += kH + kGap;
-    }
-
-    {
-        constexpr int kIntH = 64;
-        const bool on = menu.rowEnabled(VideoRow::Intensity);
-        const bool here = sel(VideoRow::Intensity);
-        if (!on) {
-            drawValueRow(tr(lang, Str::Intensity), "—", false, false, left, y, width, kIntH, 22);
-        } else {
-            const int cy = y + kIntH / 2;
-            if (here) fillRound(left, y, width, kIntH, 14, kAmberSoft);
-            drawTextMid(tr(lang, Str::Intensity), 22, here ? kAmber : kText, left + 16, cy);
-            const Intensity levels[3] = {Intensity::Light, Intensity::Medium, Intensity::Strong};
-            int segW[3], total = 4;
-            for (int i = 0; i < 3; ++i) total += (segW[i] = textWidth(tr(lang, label(levels[i])), 18) + 28) + 4;
-            int sx = right - total;
-            fillRound(sx, cy - 20, total, 40, 12, kSegment);
-            sx += 4;
-            for (int i = 0; i < 3; ++i) {
-                const bool active = s.intensity == levels[i];
-                if (active) fillRound(sx, cy - 16, segW[i], 32, 9, kLine);
-                drawTextMid(tr(lang, label(levels[i])), 18, active ? kText : kSecondary, sx + segW[i] / 2, cy, 1);
-                sx += segW[i] + 4;
+        drawText(name, Face::Title, 56, room_.ink, left, y + kBigH / 2);
+        y += kBigH;
+        const int cy = y + kValueH / 2 - 4;
+        if (row.id == VideoRow::Intensity) {
+            int x = left;
+            for (const Intensity level : {Intensity::Light, Intensity::Medium, Intensity::Strong}) {
+                const std::string value = tr(lang, label(level));
+                const int w = textWidth(value, Face::Text, 25);
+                const bool on = s.intensity == level;
+                drawText(value, Face::Text, 25, on ? room_.ink : muted, x, cy);
+                if (on) fill(x, cy + 17, w, 4, room_.ink);
+                x += w + 28;
             }
+        } else {
+            drawChoice(row.value, left, cy);
         }
-        y += kIntH + kGap;
+        y += kValueH;
+        if (row.id == VideoRow::Filter) {
+            // What the filter looks like, and where it sits in the list.
+            drawText(fit(tr(lang, description(s.filter)), Face::Text, 20, width), Face::Text, 20, muted, left, y + 8);
+            for (int i = 0, x = left + width - kFilterCount * 16 + 6; i < kFilterCount; ++i, x += 16)
+                fill(x, cy - 5, 10, 10, fade(room_.ink, i == static_cast<int>(s.filter) ? 1 : 0.35f));
+            y += 28;
+        }
     }
-
-    const bool borderOn = menu.rowEnabled(VideoRow::Border);
-    drawValueRow(tr(lang, Str::Border), borderOn ? tr(lang, label(s.border)) : "—", sel(VideoRow::Border), borderOn,
-                 left, y, width, kH, 22);
-    y += kH + 18;
 
     const int bw = (width - 12) / 2;
     const std::pair<VideoRow, Str> buttons[2] = {{VideoRow::UseDefault, Str::UseDefault}, {VideoRow::Back, Str::Back}};
     for (int i = 0; i < 2; ++i) {
-        const bool here = sel(buttons[i].first);
+        const bool here = menu.cursor() == buttons[i].first;
         const int bx = left + i * (bw + 12);
-        outlineRound(bx, y, bw, 52, 14, here ? kAmber : kLine, kPanel);
-        if (here) fillRound(bx + 1, y + 1, bw - 2, 50, 13, kAmberSoft);
-        drawTextMid(tr(lang, buttons[i].second), 19, here ? kAmber : kText, bx + bw / 2, y + 26, 1);
+        fill(bx, 520, bw, 52, here ? room_.ink : room_.floor);
+        drawText(tr(lang, buttons[i].second), Face::Text, 22, here ? room_.floor : room_.ink, bx + bw / 2, 546, 1);
     }
-
-    drawHints({{Key::LeftRight, tr(lang, Str::HintChange)}, {Key::B, tr(lang, Str::Back)}}, left + width,
-              kScreenH - 28 - 13);
 }
 
 void MenuView::drawToast(const std::string& msg) {
     const Scaled scaled(*this);
-    const int w = std::max(240, textWidth(msg, 28) + 64), h = 56;
-    const int y = kScreenH - h - 40;
-    fillRound((kScreenW - w) / 2, y, w, h, 12, SDL_Color{0x17, 0x1c, 0x28, 235});
-    drawText(msg, 28, kText, kScreenW / 2, y + 8, 1);
+    constexpr int kX = 64, kY = 624, kH = 56;
+    const int w = textWidth(msg, Face::Text, 26) + 48;
+    fill(kX + kShadow, kY + kShadow, w, kH, room_.floor);
+    fill(kX, kY, w, kH, room_.wall);
+    drawText(msg, Face::Text, 26, room_.ink, kX + 24, kY + kH / 2);
 }
 
 void MenuView::drawError(const std::string& message, bool withBack, Lang lang) {
     const Scaled scaled(*this);
-    SDL_SetRenderDrawColor(r_, 0x0d, 0x10, 0x18, 255);
-    SDL_RenderClear(r_);
-    const int w = 900, h = withBack ? 260 : 190;
-    const int px = (kScreenW - w) / 2, py = (kScreenH - h) / 2;
-    fillRound(px, py, w, h, 12, kPanel);
-    drawText(fit(message, 34, w - 2 * 28), 34, kText, kScreenW / 2, py + 52, 1);
-    if (withBack) {
-        const std::string label = tr(lang, Str::BackToEquinox);
-        const int lw = textWidth(label, 30);
-        const int x0 = (kScreenW - (44 + lw)) / 2;
-        badgeA(x0 + 18, py + 188, 18);
-        drawText(label, 30, kAmber, x0 + 44, py + 168);
+    constexpr int kLeft = 64, kPx = 74;
+    if (withBack) drawRoom(0, kScreenW, kLeft, {{"A", tr(lang, Str::BackToEquinox)}});
+    else drawRoom(0, kScreenW, kLeft, {});
+    const auto measure = [&](const std::string& t) { return textWidth(t, Face::Title, kPx); };
+    const auto lines = wrapLines(message, kScreenW - 2 * kLeft, measure, 3);
+    int y = 330 - static_cast<int>(lines.size() - 1) * 39;
+    for (const std::string& line : lines) {
+        drawText(line, Face::Title, kPx, room_.ink, kLeft, y);
+        y += 78;
     }
 }
