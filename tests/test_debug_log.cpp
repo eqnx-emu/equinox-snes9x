@@ -55,7 +55,7 @@ TEST_CASE("the file is named after the local time and the core") {
     CHECK(debugLogPath(kDebugDir, tm, "snes9x") == "sdmc:/equinox/debug/runner-20261205-090307-snes9x.jsonl");
 }
 
-TEST_CASE("a runner line has every field, unknown ones null") {
+TEST_CASE("a runner line: unknown values null, no audio counts when faster") {
     DebugSecond s;
     s.ms = 1000;
     s.maxMs = 33.4;
@@ -66,11 +66,12 @@ TEST_CASE("a runner line has every field, unknown ones null") {
     s.overruns = 2;
     CHECK(runnerLine(1700000000123, "snes9x", s) ==
           "{\"t\":1700000000123,\"k\":\"r\",\"core\":\"snes9x\",\"game_fps\":120.0,\"frame_ms\":16.67,"
-          "\"frame_ms_max\":33.40,\"speed\":2,\"audio_underruns\":1,\"audio_overruns\":2,\"cpu\":null,"
-          "\"bat_pct\":null}");
+          "\"frame_ms_max\":33.40,\"speed\":2,\"cpu\":null,\"bat_pct\":null}");
     s.cpu = 41.26;
     s.bat = 87;
     CHECK(has(runnerLine(0, "snes9x", s), "\"cpu\":41.3,\"bat_pct\":87}"));
+    s.speed = 1;
+    CHECK(has(runnerLine(0, "snes9x", s), "\"speed\":1,\"audio_underruns\":1,\"audio_overruns\":2,"));
 }
 
 TEST_CASE("without the marker nothing is written") {
@@ -120,5 +121,18 @@ TEST_CASE("underruns are counted per second, and a speed change is an event") {
     CHECK(has(l[2], "\"audio_underruns\":4,"));
     CHECK(has(l[3], "\"ev\":\"speed\",\"msg\":\"3x\"}"));
     CHECK(has(l[4], "\"game_fps\":120.0,"));
-    CHECK(has(l[4], "\"speed\":3,\"audio_underruns\":3,"));
+    CHECK(has(l[4], "\"speed\":3,\"cpu\":"));
+}
+
+TEST_CASE("a counter that starts again counts from 0") {
+    const auto path = debugLogPath(u8(dir()), at(4), "snes9x");
+    {
+        DebugLog log;
+        REQUIRE(log.open(marker().c_str(), u8(dir()), at(4), "snes9x", "1.6.0", "Game"));
+        log.frame(1000, 60, 1, 5, 9);
+        log.frame(1000, 60, 1, 2, 1);
+    }
+    const auto l = lines(path);
+    REQUIRE(l.size() == 5);
+    CHECK(has(l[3], "\"audio_underruns\":2,\"audio_overruns\":1,"));
 }

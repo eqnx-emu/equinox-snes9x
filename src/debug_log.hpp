@@ -60,14 +60,17 @@ struct DebugSecond {
 
 inline std::string runnerLine(long long t, const char* core, const DebugSecond& s) {
     char line[320];
-    char cpu[16] = "null", bat[16] = "null";
+    char audio[64] = "", cpu[16] = "null", bat[16] = "null";
+    // Faster than 1x the sound is off, so the audio counts say nothing: left out.
+    if (s.speed == 1)
+        std::snprintf(audio, sizeof audio, ",\"audio_underruns\":%zu,\"audio_overruns\":%zu", s.underruns, s.overruns);
     if (s.cpu >= 0) std::snprintf(cpu, sizeof cpu, "%.1f", s.cpu);
     if (s.bat >= 0) std::snprintf(bat, sizeof bat, "%d", s.bat);
     std::snprintf(line, sizeof line,
                   "{\"t\":%lld,\"k\":\"r\",\"core\":\"%s\",\"game_fps\":%.1f,\"frame_ms\":%.2f,\"frame_ms_max\":%.2f,"
-                  "\"speed\":%d,\"audio_underruns\":%zu,\"audio_overruns\":%zu,\"cpu\":%s,\"bat_pct\":%s}",
+                  "\"speed\":%d%s,\"cpu\":%s,\"bat_pct\":%s}",
                   t, core, s.ms > 0 ? s.frames * 1000.0 / s.ms : 0.0, s.refreshes ? s.ms / s.refreshes : 0.0, s.maxMs,
-                  s.speed, s.underruns, s.overruns, cpu, bat);
+                  s.speed, audio, cpu, bat);
     return line;
 }
 
@@ -140,8 +143,8 @@ public:
         ++s_.refreshes;
         s_.frames += frames;
         if (s_.ms < 1000) return;
-        s_.underruns = underruns - underruns_;
-        s_.overruns = overruns - overruns_;
+        s_.underruns = grewBy(underruns_, underruns);
+        s_.overruns = grewBy(overruns_, overruns);
         underruns_ = underruns;
         overruns_ = overruns;
         uint64_t run = 0, tick = 0;
@@ -176,6 +179,9 @@ public:
     }
 
 private:
+    // A counter that went back (a new audio device) started again from 0.
+    static size_t grewBy(size_t before, size_t now) { return now >= before ? now - before : now; }
+
     // The calling thread's CPU time and the clock, in system ticks. False off the Switch.
     static bool threadTicks(uint64_t& run, uint64_t& tick) {
 #ifdef __SWITCH__

@@ -36,6 +36,7 @@ bool Audio::init(double coreRate, double coreFps) {
     // missed vsyncs in a row need ~70 ms.
     const auto target = static_cast<size_t>(inRate * 0.060);
     ring_ = std::make_unique<AudioRing>(cap);
+    overruns_ = 0;
     resampler_ = std::make_unique<AudioResampler>(inRate, kOutRate, target, cap);
 
     SDL_AudioSpec want{};
