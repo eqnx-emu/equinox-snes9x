@@ -31,6 +31,7 @@
 #include "platform/relaunch.hpp"
 #include "platform/video.hpp"
 #include "rom.hpp"
+#include "speed.hpp"
 #include "strings.hpp"
 #include "thumbnail.hpp"
 #include "video_art.hpp"
@@ -69,6 +70,8 @@ private:
 };
 
 static Toasts g_toasts;
+// Faster than normal: the sound is off, as it would come out cut.
+static bool g_fast = false;
 static Lang g_lang = Lang::EnUS;
 
 // Battery save (SRAM) persistence. Writes go through writeFileAtomic so a power cut
@@ -167,6 +170,10 @@ static void appletHookFn(AppletHookType type, void*) {
 }
 #endif
 
+
+static double msSince(Uint64 start) {
+    return (SDL_GetPerformanceCounter() - start) * 1000.0 / SDL_GetPerformanceFrequency();
+}
 
 // Docked, the runner renders 1920x1080; handheld, 1280x720.
 static bool isDocked() {
@@ -445,6 +452,7 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
                 case MenuAction::SaveState: saveState(); break;
                 case MenuAction::LoadState: loadState(); break;
                 case MenuAction::ChangeSlot: showSlot(); break;
+                case MenuAction::ChangeSpeed: break;
                 case MenuAction::Restart:
                     core.reset();
                     std::remove(autoFile.c_str());  // a later start must not undo it
@@ -479,9 +487,15 @@ static void gameLoop(const LaunchArgs& args, SDL_Window* window, bool docked, Vi
                 thumbVersion};
             view.drawMenu(menu, info, g_lang);
         } else {
-            core.runFrame();
-            g_sram.tick();
+            const int speed = input.fastHeld() ? kMaxSpeed : menu.speed();
+            audio.mute(g_fast = speed > 1);
+            const Uint64 start = SDL_GetPerformanceCounter();
+            for (int done = 0; moreFrames(done, speed, msSince(start)); ++done) {
+                core.runFrame();
+                g_sram.tick();
+            }
             video.drawGame();
+            if (g_fast) view.drawSpeed(speed);
         }
         if (g_toasts.active()) view.drawToast(g_toasts.text());
         video.flip();  // vsync paces one frame per refresh
@@ -627,7 +641,9 @@ static void run(const std::optional<LaunchArgs>& args, bool showFps, SDL_Window*
                 showError(video, input, view, Str::RomUnsupported, true);
             } else {
                 if (audio.init(core.sampleRate(), core.fps()))
-                    core.onAudio = [&](const int16_t* lr, size_t frames) { audio.push(lr, frames); };
+                    core.onAudio = [&](const int16_t* lr, size_t frames) {
+                        if (!g_fast) audio.push(lr, frames);
+                    };
                 else
                     std::fprintf(stderr, "audio init failed; running silent\n");
                 // Decoded and blurred once, before the first frame. Out of memory means no

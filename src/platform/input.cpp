@@ -137,6 +137,12 @@ Input::Edges Input::poll() {
     return e;
 }
 
+bool Input::fastHeld() const {
+    for (auto* j : pads_)
+        if (j && SDL_JoystickGetButton(j, kZR)) return true;
+    return false;
+}
+
 bool Input::takePadLost() {
     const bool lost = padLost_;
     padLost_ = false;

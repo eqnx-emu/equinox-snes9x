@@ -24,6 +24,8 @@ public:
         bool menuCombo = false;                                      // Minus+Plus together
     };
     Edges poll();
+    // ZR, held on any pad: the game runs faster.
+    bool fastHeld() const;
     // True once if player 1's pad was unplugged since the last call.
     bool takePadLost();
 

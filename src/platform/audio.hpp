@@ -3,6 +3,7 @@
 #include <SDL2/SDL.h>
 
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 
@@ -23,6 +24,9 @@ public:
     // Paused: the device stops pulling (silence while the menu is open). Unpausing
     // prefills again before playing.
     void pause(bool paused);
+    // Muted: the sound fades out within one buffer and stays silent. Unmuting drops the
+    // old samples, prefills again and fades in, so neither end clicks.
+    void mute(bool muted);
 
 private:
     static void callback(void* user, Uint8* out, int len);
@@ -30,4 +34,6 @@ private:
     SDL_AudioDeviceID dev_ = 0;
     std::unique_ptr<AudioRing> ring_;
     std::unique_ptr<AudioResampler> resampler_;
+    std::atomic<bool> muted_{false};
+    bool silent_ = false;  // callback thread only
 };

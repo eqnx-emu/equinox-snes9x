@@ -1,9 +1,9 @@
 #pragma once
 
-enum class MenuItem { Continue, SaveState, LoadState, Restart, Video, Exit };
-enum class MenuAction { None, Close, SaveState, LoadState, ChangeSlot, Restart, OpenVideo, Exit };
+enum class MenuItem { Continue, SaveState, LoadState, Speed, Restart, Video, Exit };
+enum class MenuAction { None, Close, SaveState, LoadState, ChangeSlot, ChangeSpeed, Restart, OpenVideo, Exit };
 
-// In-game menu state. Left and right on the two state items change the slot they act on.
+// In-game menu state. Left and right change the slot of the two state items, and the speed.
 class Menu {
 public:
     bool isOpen() const { return open_; }
@@ -13,6 +13,7 @@ public:
     void setHasState(bool has) { hasState_ = has; }
     bool hasState() const { return hasState_; }
     void setSlot(int slot) { slot_ = slot; }
+    int speed() const { return speed_; }  // 1 to kMaxSpeed
     int slot() const { return slot_; }
     // The selected item loses something: it acts on the second press.
     void ask() { asking_ = true; }
@@ -31,5 +32,6 @@ private:
     bool hasState_ = false;
     bool asking_ = false;
     int slot_ = 1;
+    int speed_ = 1;
     MenuItem sel_ = MenuItem::Continue;
 };
