@@ -4,7 +4,6 @@
 #include <SDL2/SDL_ttf.h>
 
 #include <map>
-#include <optional>
 #include <string>
 
 #include "menu.hpp"
@@ -12,9 +11,9 @@
 #include "video_art.hpp"
 #include "video_menu.hpp"
 
-// The last savestate, as the pause menu shows it.
+// The current slot, as the pause menu shows it.
 struct StateCard {
-    std::string when;             // "Hoje às 14:32"
+    std::string when;             // "Hoje às 14:32"; empty for an empty slot
     const Image* thumb = nullptr;  // null or empty: the card draws without a picture
     int thumbVersion = 0;          // changes whenever *thumb does
 };
@@ -24,7 +23,7 @@ struct PauseInfo {
     std::string console;  // "Super Nintendo"
     std::string title;
     std::string played;   // "Jogando há 42 min"
-    std::optional<StateCard> state;
+    StateCard state;
 };
 
 // The console's room in Equinox (app/src/look.cpp there): its name on the wall and its colors.
@@ -49,6 +48,8 @@ public:
     void drawMenu(const Menu& menu, const PauseInfo& info, Lang lang);
     // The same sheet without dimming, so the change shows beside it.
     void drawVideoMenu(const VideoMenu& menu, Lang lang);
+    // Over the game while it runs faster: "2x".
+    void drawSpeed(int speed);
     // Bottom-of-screen message.
     void drawToast(const std::string& text);
     // Full screen: message, plus a "Back to Equinox" hint (with an A badge) when withBack.
@@ -93,7 +94,7 @@ private:
     // The sheet's left edge for this frame: it slides in from the right when
     // no sheet was drawn just before.
     int sheetLeft(int width);
-    void drawStateCard(const StateCard& card, int x, int y, int w, Lang lang);
+    void drawStateCard(const StateCard& card, int slot, int x, int y, int w, Lang lang);
     // "< value >"
     void drawChoice(const std::string& value, int x, int cy);
 

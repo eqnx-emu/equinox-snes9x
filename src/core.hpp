@@ -18,6 +18,7 @@ public:
     // retro_init + retro_load_game, handing the ROM over as data. systemDir is the
     // saves folder (Snes9x needs no BIOS). romPath only names the game to the core.
     bool load(const Rom& rom, const std::string& systemDir, const std::string& romPath = {});
+    void reset();     // retro_reset: the console's button; the save stays
     void runFrame();  // retro_run
     void unload();
 

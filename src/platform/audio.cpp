@@ -1,9 +1,18 @@
 #include "platform/audio.hpp"
 
 #include <cstdio>
+#include <cstring>
 
 namespace {
 constexpr int kOutRate = 48000;
+
+void fade(int16_t* lr, size_t frames, bool in) {
+    for (size_t i = 0; i < frames; ++i) {
+        const float g = in ? float(i) / frames : 1.0f - float(i) / frames;
+        lr[i * 2] = static_cast<int16_t>(lr[i * 2] * g);
+        lr[i * 2 + 1] = static_cast<int16_t>(lr[i * 2 + 1] * g);
+    }
+}
 }
 
 Audio::~Audio() { shutdown(); }
@@ -27,6 +36,7 @@ bool Audio::init(double coreRate, double coreFps) {
     // missed vsyncs in a row need ~70 ms.
     const auto target = static_cast<size_t>(inRate * 0.060);
     ring_ = std::make_unique<AudioRing>(cap);
+    overruns_ = 0;
     resampler_ = std::make_unique<AudioResampler>(inRate, kOutRate, target, cap);
 
     SDL_AudioSpec want{};
@@ -46,7 +56,7 @@ bool Audio::init(double coreRate, double coreFps) {
 }
 
 void Audio::push(const int16_t* lr, size_t frames) {
-    if (ring_) ring_->write(lr, frames);
+    if (ring_ && ring_->write(lr, frames) < frames) ++overruns_;
 }
 
 void Audio::pause(bool paused) {
@@ -59,10 +69,34 @@ void Audio::pause(bool paused) {
     SDL_PauseAudioDevice(dev_, paused ? 1 : 0);
 }
 
+void Audio::mute(bool muted) {
+    if (!dev_ || muted == muted_) return;
+    if (!muted) {
+        SDL_LockAudioDevice(dev_);
+        ring_->clear();
+        resampler_->restart();
+        SDL_UnlockAudioDevice(dev_);
+    }
+    muted_ = muted;
+}
+
 void Audio::callback(void* user, Uint8* out, int len) {
     auto* self = static_cast<Audio*>(user);
-    self->resampler_->render(*self->ring_, reinterpret_cast<int16_t*>(out),
-                             static_cast<size_t>(len) / (2 * sizeof(int16_t)));
+    auto* lr = reinterpret_cast<int16_t*>(out);
+    const size_t frames = static_cast<size_t>(len) / (2 * sizeof(int16_t));
+    const bool muted = self->muted_;
+    if (muted && self->silent_) {
+        std::memset(out, 0, static_cast<size_t>(len));
+        return;
+    }
+    const size_t real = self->resampler_->render(*self->ring_, lr, frames);
+    if (muted) {
+        fade(lr, frames, false);
+        self->silent_ = true;
+    } else if (self->silent_ && real) {
+        fade(lr, frames, true);
+        self->silent_ = false;
+    }
 }
 
 void Audio::shutdown() {

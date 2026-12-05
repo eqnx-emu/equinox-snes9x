@@ -57,7 +57,7 @@ line (protocol version 1):
 | `--rom`      | yes      | Path of the SNES ROM to run. |
 | `--title`    | no       | Display name of the game. |
 | `--saves`    | no       | Directory for battery saves. |
-| `--states`   | no       | Directory for save states. Saving a state also writes a small picture of the game beside it (`<stem>.state.png`), shown in the pause menu. |
+| `--states`   | no       | Directory for save states: four slots (`<stem>.state`, `<stem>.state2` to `<stem>.state4`) and the state kept on exit (`<stem>.state.auto`). Saving a slot also writes a small picture of the game beside it (`<stem>.state.png`), shown in the pause menu. |
 | `--return`   | yes      | Path of the Equinox `.nro` to reopen on exit. |
 | `--resume`   | no       | Opaque token. The runner never interprets it; Equinox decides what it holds (screen, filter, game) and gets it back unchanged. |
 | `--cover`    | no       | PNG of the game cover, used by the `cover` border. Without it, `cover` falls back to `equinox`. |
@@ -70,6 +70,35 @@ On exit the runner calls `envSetNextLoad` with `"<return>" --resume "<token>"`, 
 Equinox reopens with `--resume <token>`. libnx splits that string on spaces with
 double-quote grouping and no escapes, so double quotes and control characters are
 stripped from the values.
+
+## Where you left off
+
+"Sair para o Equinox" in the pause menu saves the game as it is to `<stem>.state.auto`, and
+the next start goes on from there. That state is tied to the battery save on the SD card when it
+was made: if the battery save changed since (another session, a copy from a PC), or the state does
+not load, the game starts as usual and nothing is lost. When the state cannot be written (a full SD
+card), the old one stays and the item asks to be chosen again: "Sair sem salvar". Leaving
+through HOME keeps no state.
+
+The pause menu also has four slots for saving and loading by hand (left and right change the
+slot) and "Recomeçar", which resets the console after a second press. The automatic state
+never takes a slot.
+
+## Speed
+
+"Velocidade" in the pause menu plays the game at 1x, 2x or 3x (left and right). Holding ZR plays at 3x while it is held. While
+faster, the sound is off and a small ">> 2x" shows in the corner. When the console cannot run that
+many frames in one refresh, it runs as many as fit, so the picture never stalls.
+
+## Debug mode
+
+While `sdmc:/equinox/debug/enabled` exists (Equinox makes it when its debug mode is on), a game
+writes `sdmc:/equinox/debug/runner-<YYYYMMDD-HHMMSS>-snes9x.jsonl`, in the format of Equinox's debug
+mode: an `info` line (core, runner version, game title), an `r` line each second (game frames per
+second, average and worst time between refreshes, speed, audio buffers that ran empty and pushes
+that did not fit, CPU use of the thread that runs the core, battery) and `e` lines for events
+(`runner_start`, `runner_end`, `menu_open`, `menu_close`, `save_state`, `load_state`, `resume`,
+`reset`, `speed`). A worker thread writes the file. Without the marker the runner opens nothing.
 
 ## Video options
 

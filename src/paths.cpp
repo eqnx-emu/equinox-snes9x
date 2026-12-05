@@ -18,12 +18,16 @@ std::string srmPath(const std::string& savesDir, const std::string& romPath) {
     return join(savesDir, romStem(romPath) + ".srm");
 }
 
-std::string statePath(const std::string& statesDir, const std::string& romPath) {
-    return join(statesDir, romStem(romPath) + ".state");
+std::string statePath(const std::string& statesDir, const std::string& romPath, int slot) {
+    return join(statesDir, romStem(romPath) + ".state" + (slot > 1 ? std::to_string(slot) : ""));
 }
 
-std::string stateThumbPath(const std::string& statesDir, const std::string& romPath) {
-    return statePath(statesDir, romPath) + ".png";
+std::string stateThumbPath(const std::string& statesDir, const std::string& romPath, int slot) {
+    return statePath(statesDir, romPath, slot) + ".png";
+}
+
+std::string autoStatePath(const std::string& statesDir, const std::string& romPath) {
+    return statePath(statesDir, romPath) + ".auto";
 }
 
 std::string videoPrefsPath(const std::string& savesDir, const std::string& romPath) {
