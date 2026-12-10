@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -112,7 +113,7 @@ jobs:
   release:
     name: Publish release
     needs: [version, build]
-    if: needs.version.outputs.exists == 'false'
+    if: needs.version.outputs.exists == 'false' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
